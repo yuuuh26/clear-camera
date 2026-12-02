@@ -1,14 +1,16 @@
-import {VERSION,clamp,resolution,formatBytes,localDate,fileName,errorMessage,defaultEdit,hasEdits} from './utils.js?v=1.0.3';
-import {readSettings,writeSettings} from './settings.js?v=1.0.3';
-import {CameraController,cameraPermissionGranted} from './camera.js?v=1.0.3';
+import {VERSION,canvasBlob,clamp,resolution,formatBytes,localDate,fileName,errorMessage,defaultEdit,hasEdits} from './utils.js?v=1.0.4';
+import {readSettings,writeSettings} from './settings.js?v=1.0.4';
+import {CameraController,cameraPermissionGranted} from './camera.js?v=1.0.4';
 import {putPhoto,getPhoto,listPhotos,photoStats,deletePhotos,openDatabase} from './db.js';
-import {imageDimensions,thumbnailImage,exportImage,resizeExport} from './images.js?v=1.0.3';
+import {imageDimensions,thumbnailImage,exportImage,resizeExport} from './images.js?v=1.0.4';
 import {PhotoViewer} from './viewer.js';
 
 const $=id=>document.getElementById(id);
 const camera=new CameraController($('cameraVideo'));
 const settings=readSettings();
 let activeView='camera',starting=false,capturing=false,exporting=false,captureToken=0,cameraStopCount=0;
+let digitalZoom=1,selectedCameraId,standardCameraId,wideTrackId,lensChanging=false;
+const pendingSaves=new Map();
 const compactCapture=matchMedia('(max-width:700px), (max-height:540px) and (pointer:coarse)');
 let captureMode='quiet',currentPhoto=null,recentPhoto=null,edit=defaultEdit(),cropping=false,selectedMode=false;
 let selected=new Set(),galleryEntries=[],galleryURLs=[],recentURL=null,imageURL=null,originalURL=null;
@@ -23,14 +25,15 @@ function ask(title,message,button='続ける'){
   return new Promise(resolve=>{const dialog=$('confirmDialog');$('dialogTitle').textContent=title;$('dialogMessage').textContent=message;$('dialogConfirm').textContent=button;dialog.returnValue='cancel';dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true});dialog.showModal();});
 }
 function syncCameraState(){
-  $('shutter').disabled=!camera.ready||capturing||starting;
-  $('switchCamera').disabled=!camera.ready||camera.devices.length<2||capturing||starting;
+  $('shutter').disabled=!camera.ready||capturing||starting||lensChanging;
+  syncZoomControls();
+  $('switchCamera').disabled=!camera.ready||camera.devices.length<2||capturing||starting||lensChanging;
   $('startCamera').disabled=starting;
   $('liveResolution').textContent=camera.ready?`${camera.video.videoWidth} × ${camera.video.videoHeight}`:'カメラ停止中';
 }
 function cameraStopped(message='カメラを使うと撮影できます。'){
   cameraStopCount++;camera.stop();$('cameraGate').hidden=false;$('gateTitle').textContent='その一枚を、静かに。';$('gateMessage').textContent=message;$('startCamera').innerHTML='<svg><use href="#i-camera"/></svg>カメラを使う';
-  $('torchToggle').checked=false;for(const id of ['torchRow','exposureRow','zoomRow','focusRow'])$(id).hidden=true;
+  $('torchToggle').checked=false;for(const id of ['torchRow','exposureRow','focusRow'])$(id).hidden=true;
   document.querySelector('input[name="captureMode"][value="photo"]').disabled=true;syncCameraState();
 }
 async function navigate(view,autoStart=true){
@@ -39,7 +42,10 @@ async function navigate(view,autoStart=true){
   activeView=view;document.body.dataset.view=view;
   for(const name of ['camera','gallery','settings'])$(name+'View').hidden=name!==view;
   document.querySelectorAll('.bottom-nav [data-nav]').forEach(button=>{const active=button.dataset.nav===view;button.classList.toggle('active',active);if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
-  if(view==='gallery')await refreshGallery();
+  if(view==='gallery'){
+    await Promise.allSettled(pendingSaves.values());
+    if(activeView==='gallery')await refreshGallery();
+  }
   if(view==='settings'){updateCameraDetails();await updateStorage();}
   window.scrollTo({top:0,behavior:'instant'});
   if(view==='camera'&&autoStart)await startCameraIfAllowed();
@@ -59,10 +65,22 @@ async function startCamera(deviceId){
   const stopCount=cameraStopCount;
   $('cameraGate').hidden=false;$('gateTitle').textContent='カメラを準備しています';$('gateMessage').textContent='利用できる高い解像度を確認中…';$('startCamera').textContent='準備中';syncCameraState();
   try{
-    await camera.start(deviceId);
+    try{
+      await camera.start(deviceId??selectedCameraId);
+    }catch(error){
+      if(deviceId||!selectedCameraId||!['NotFoundError','OverconstrainedError'].includes(error.name))throw error;
+      selectedCameraId=undefined;
+      await camera.start();
+    }
     if(stopCount!==cameraStopCount)throw new DOMException('カメラの起動を中止しました。','AbortError');
     if(activeView!=='camera'||!$('editorView').hidden||document.hidden){cameraStopped();return;}
+    selectedCameraId=camera.actual.deviceId||deviceId;
+    if(wideTrackId&&selectedCameraId===wideTrackId&&camera.wideZoom){
+      try{await camera.setControl('zoom',camera.wideZoom);}catch{wideTrackId=undefined;}
+    }
+    if(stopCount!==cameraStopCount)throw new DOMException('カメラの起動を中止しました。','AbortError');
     $('cameraGate').hidden=true;
+    if(!standardCameraId&&selectedCameraId!==camera.wideDevice?.deviceId)standardCameraId=selectedCameraId;
     const available=!!camera.photoCaps;
     document.querySelector('input[name="captureMode"][value="photo"]').disabled=!available;
     $('hiresDescription').textContent=available?'静止画の解像度で撮影':'このカメラでは利用できません';
@@ -84,7 +102,66 @@ async function startCamera(deviceId){
   if(stopCount!==cameraStopCount)void startCameraIfAllowed();
 }
 on('startCamera','click',()=>startCamera());
-on('switchCamera','click',()=>{const index=camera.devices.findIndex(d=>d.deviceId===camera.actual.deviceId);return startCamera(camera.devices[(index+1)%camera.devices.length].deviceId);});
+on('switchCamera','click',()=>{
+  const index=camera.devices.findIndex(device=>device.deviceId===selectedCameraId);
+  digitalZoom=1;
+  wideTrackId=undefined;
+  return startCamera(camera.devices[(index+1)%camera.devices.length]?.deviceId);
+});
+
+const zoomButtons=[...document.querySelectorAll('[data-camera-zoom]')];
+function syncZoomControls(){
+  const ready=camera.ready&&!starting;
+  const wideDevice=camera.wideDevice;
+  const wideSelected=(!!wideDevice&&selectedCameraId===wideDevice.deviceId)||Number(camera.actual.zoom)<1;
+  $('captureZoom').hidden=!ready;
+  $('wideCamera').hidden=!(wideDevice||camera.wideZoom);
+  $('wideCamera').disabled=capturing||lensChanging;
+  $('wideCamera').setAttribute('aria-pressed',String(wideSelected&&digitalZoom===1));
+  for(const button of zoomButtons){
+    button.disabled=capturing||lensChanging;
+    button.setAttribute('aria-pressed',String(Number(button.dataset.cameraZoom)===digitalZoom&&(!wideSelected||digitalZoom>1)));
+  }
+}
+function syncZoomPreview(){
+  const feed=$('cameraFeed');
+  const {videoWidth:width,videoHeight:height}=camera.video;
+  feed.style.setProperty('--camera-scale',String(digitalZoom));
+  feed.style.clipPath='';
+  if(digitalZoom===1||document.body.dataset.framing==='fill'||!width||!height)return;
+  const scale=Math.min(feed.clientWidth/width,feed.clientHeight/height);
+  const x=Math.max(0,(feed.clientWidth-width*scale)/2);
+  const y=Math.max(0,(feed.clientHeight-height*scale)/2);
+  feed.style.clipPath=`inset(${y}px ${x}px)`;
+}
+new ResizeObserver(syncZoomPreview).observe($('cameraFeed'));
+on('cameraVideo','resize',syncZoomPreview);
+async function selectZoom(zoom,useWide=false){
+  if(!camera.ready||starting||capturing||lensChanging)return;
+  const wideDevice=camera.wideDevice?.deviceId;
+  const nativeZoom=Number(camera.actual.zoom);
+  if(useWide&&wideDevice&&selectedCameraId!==wideDevice){
+    digitalZoom=1;
+    return startCamera(wideDevice);
+  }
+  if(!useWide&&wideDevice&&selectedCameraId===wideDevice&&standardCameraId){
+    digitalZoom=zoom;
+    return startCamera(standardCameraId);
+  }
+  const target=useWide&&!wideDevice?camera.wideZoom:!useWide&&nativeZoom<1?1:null;
+  if(target){
+    lensChanging=true;syncCameraState();
+    try{
+      const settings=await camera.setControl('zoom',target);
+      if(!Number.isFinite(settings.zoom)||Math.abs(settings.zoom-target)>.05)throw new Error('このカメラでは広角を切り替えられません。');
+      wideTrackId=useWide?selectedCameraId:undefined;
+    }finally{lensChanging=false;syncCameraState();}
+  }
+  digitalZoom=zoom;
+  syncZoomPreview();syncZoomControls();
+}
+on('wideCamera','click',()=>selectZoom(1,true));
+for(const button of zoomButtons)button.addEventListener('click',()=>selectZoom(Number(button.dataset.cameraZoom)).catch(error=>toast(errorMessage(error),true)));
 
 function setCaptureMode(mode){captureMode=mode;document.querySelectorAll('input[name="captureMode"]').forEach(input=>input.checked=input.value===mode);$('modeBadge').textContent=mode==='quiet'?'無音向け':'高解像度';}
 for(const input of document.querySelectorAll('input[name="captureMode"]'))input.addEventListener('change',async()=>{
@@ -109,7 +186,7 @@ function setupRange(row,id,output,key,formatter){
 function updateCameraControls(){
   const c=camera.capabilities;$('torchRow').hidden=!c.torch;
   setupRange('exposureRow','exposureSlider','exposureValue','exposureCompensation',n=>n.toFixed(1));
-  setupRange('zoomRow','cameraZoom','cameraZoomValue','zoom',n=>`${n.toFixed(1)}×`);
+  syncZoomPreview();
   const manual=c.focusMode?.includes('manual')&&c.focusDistance?.max>c.focusDistance?.min;
   $('focusRow').hidden=!manual;
   if(manual){$('focusMode').value='continuous';$('focusSlider').hidden=true;Object.assign($('focusSlider'),{min:c.focusDistance.min,max:c.focusDistance.max,step:c.focusDistance.step||.01,value:camera.actual.focusDistance??c.focusDistance.min});}
@@ -119,17 +196,19 @@ function bindControl(id,key,output,format){on(id,'input',()=>{
   const value=Number($(id).value);$(output).textContent=format(value);clearTimeout(controlTimers[key]);
   controlTimers[key]=setTimeout(async()=>{if(!camera.ready||capturing)return;try{const actual=await camera.setControl(key,value);$(output).textContent=format(Number(actual[key]??value));}catch(error){toast(errorMessage(error),true);}},110);
 });}
-bindControl('exposureSlider','exposureCompensation','exposureValue',n=>n.toFixed(1));bindControl('cameraZoom','zoom','cameraZoomValue',n=>`${n.toFixed(1)}×`);
+bindControl('exposureSlider','exposureCompensation','exposureValue',n=>n.toFixed(1));
 on('torchToggle','change',async()=>{const checked=$('torchToggle').checked;try{await camera.setControl('torch',checked);}catch(error){$('torchToggle').checked=!checked;throw error;}});
 on('focusMode','change',async()=>{const manual=$('focusMode').value==='manual';$('focusSlider').hidden=!manual;if(manual)await camera.setManualFocus(Number($('focusSlider').value));else await camera.setControl('focusMode',camera.capabilities.focusMode?.includes('continuous')?'continuous':'single-shot');});
 on('focusSlider','change',()=>camera.setManualFocus(Number($('focusSlider').value)));
 on('cameraViewport','click',async e=>{
   if(!camera.ready||!camera.canPointFocus||e.target.closest('button')||capturing)return;
-  const rect=camera.video.getBoundingClientRect();
+  const rect=$('cameraFeed').getBoundingClientRect();
   const vw=camera.video.videoWidth,vh=camera.video.videoHeight;
   const offsetX=e.clientX-rect.left,offsetY=e.clientY-rect.top;
   const fillsScreen=document.body.dataset.framing==='fill';
-  const scale=(fillsScreen?Math.max:Math.min)(rect.width/vw,rect.height/vh);
+  const baseScale=(fillsScreen?Math.max:Math.min)(rect.width/vw,rect.height/vh);
+  if(!fillsScreen&&(Math.abs(offsetX-rect.width/2)>vw*baseScale/2||Math.abs(offsetY-rect.height/2)>vh*baseScale/2))return;
+  const scale=baseScale*digitalZoom;
   const x=(offsetX-(rect.width-vw*scale)/2)/(vw*scale);
   const y=(offsetY-(rect.height-vh*scale)/2)/(vh*scale);
   if(x<0||x>1||y<0||y>1)return;
@@ -141,24 +220,47 @@ function updateCameraDetails(){
   if(recentPhoto)rows.push(['直近の写真',resolution(recentPhoto.width,recentPhoto.height)]);
   $('cameraDetails').replaceChildren(...rows.map(([name,value])=>{const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=name;dd.textContent=value;row.append(dt,dd);return row;}));
 }
-async function saveRecord(photo){
-  if(photo.saved)return;
-  const thumbnail=photo.thumbnail||await thumbnailImage(photo.blob);
-  const {saved,...record}=photo;await putPhoto(record,thumbnail);photo.saved=true;photo.thumbnail=thumbnail;
-  updateSaveState();await updateStats();
+function saveRecord(photo,preparedThumbnail){
+  if(photo.saved)return Promise.resolve();
+  if(pendingSaves.has(photo.id))return pendingSaves.get(photo.id);
+  const saving=Promise.resolve().then(async()=>{
+    const thumbnail=photo.thumbnail||await preparedThumbnail||await thumbnailImage(photo.blob);
+    const {saved,...record}=photo;
+    await putPhoto(record,thumbnail);
+    photo.saved=true;photo.thumbnail=thumbnail;
+    void updateStats();
+  }).finally(()=>{
+    pendingSaves.delete(photo.id);
+    if(currentPhoto===photo)updateSaveState();
+  });
+  pendingSaves.set(photo.id,saving);
+  if(currentPhoto===photo)updateSaveState();
+  return saving;
 }
 function createPhoto(blob,size,mode,preset='natural'){
   return {id:crypto.randomUUID(),blob,width:size.width,height:size.height,createdAt:Date.now(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,mode,preset,parentId:null,saved:false};
 }
-async function setRecent(photo){
-  recentPhoto=photo;const thumb=photo.thumbnail||await thumbnailImage(photo.blob);
-  const url=URL.createObjectURL(thumb),old=recentURL;recentURL=url;$('recentImage').src=url;$('recentImage').hidden=false;$('recentPhoto').disabled=false;if(old)URL.revokeObjectURL(old);
+async function previewThumbnail(source){
+  const scale=Math.min(1,280/Math.max(source.width,source.height));
+  const canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(source.width*scale));
+  canvas.height=Math.max(1,Math.round(source.height*scale));
+  try{
+    canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+    return await canvasBlob(canvas,'image/jpeg',.82);
+  }finally{canvas.width=canvas.height=0;}
 }
-on('recentPhoto','click',()=>recentPhoto?openEditor(recentPhoto):null);
+function setRecent(photo){
+  recentPhoto=photo;
+  const url=URL.createObjectURL(photo.thumbnail||photo.blob),old=recentURL;
+  recentURL=url;$('recentImage').src=url;$('recentImage').hidden=false;$('recentPhoto').disabled=false;
+  if(old)URL.revokeObjectURL(old);
+}
+on('recentPhoto','click',()=>!capturing&&recentPhoto?openEditor(recentPhoto):null);
 function abortCountdown(){captureToken++;$('countdown').hidden=true;}
 on('cancelCountdown','click',abortCountdown);
 async function capture(){
-  if(capturing||starting||!camera.ready)return;
+  if(capturing||starting||lensChanging||!camera.ready)return;
   capturing=true;const token=++captureToken;syncCameraState();
   try{
     for(let seconds=settings.timer;seconds>0;seconds--){if(token!==captureToken||document.hidden)throw new DOMException('撮影を中止しました。','AbortError');$('countdown').hidden=false;$('countdownNumber').textContent=seconds;await new Promise(resolve=>setTimeout(resolve,1000));}
@@ -167,11 +269,19 @@ async function capture(){
     $('captureStatus').textContent='撮影しています…';
     const {clientWidth,clientHeight}=camera.video;
     const aspect=document.body.dataset.framing==='fill'&&clientHeight?clientWidth/clientHeight:null;
-    const blob=await camera.capture(captureMode,settings.captureFormat,aspect),size=await imageDimensions(blob);
-    const photo=createPhoto(blob,size,captureMode,settings.finish);
-    $('captureFlash').classList.remove('flash');void $('captureFlash').offsetWidth;$('captureFlash').classList.add('flash');
-    if(settings.autoSave){try{await saveRecord(photo);}catch(error){toast(`アプリ内に保存できませんでした。${errorMessage(error)}`,true,8000);}}
-    await setRecent(photo);await openEditor(photo);
+    const preset=settings.finish,autoSave=settings.autoSave;
+    let frameSize,preparedThumbnail;
+    const blob=await camera.capture(captureMode,settings.captureFormat,aspect,digitalZoom,(size,frame)=>{
+      frameSize=size;
+      if(autoSave&&frame)preparedThumbnail=previewThumbnail(frame).catch(()=>null);
+      $('captureStatus').textContent='撮影しました';
+      const flash=$('captureFlash');
+      flash.classList.remove('flash');void flash.offsetWidth;flash.classList.add('flash');
+    });
+    const photo=createPhoto(blob,frameSize||await imageDimensions(blob),captureMode,preset);
+    setRecent(photo);
+    if(autoSave)void saveRecord(photo,preparedThumbnail).then(()=>{if(recentPhoto===photo)setRecent(photo);}).catch(error=>toast(`アプリ内に保存できませんでした。${errorMessage(error)}`,true,8000));
+    openEditor(photo);
   }catch(error){if(error.name!=='AbortError')toast(errorMessage(error),true,7500);$('captureStatus').textContent=errorMessage(error);}
   finally{
     capturing=false;$('countdown').hidden=true;syncCameraState();
@@ -198,17 +308,25 @@ function syncExportButtons(){
   $('saveInApp').textContent=hasEdits(edit)?(savedEditKey===editKey()?'補正を保存済み':'補正をアプリ内に保存'):(currentPhoto?.saved?'原本を保存済み':'アプリ内に保存');
 }
 function updateSaveState(){
-  if(!currentPhoto)return;$('saveState').textContent=currentPhoto.saved?'原本を保存済み':'原本は未保存';$('saveState').classList.toggle('unsaved',!currentPhoto.saved);syncExportButtons();
+  if(!currentPhoto)return;
+  const saving=pendingSaves.has(currentPhoto.id);
+  $('saveState').textContent=saving?'原本を保存中…':currentPhoto.saved?'原本を保存済み':'原本は未保存';
+  $('saveState').classList.toggle('unsaved',!currentPhoto.saved&&!saving);
+  syncExportButtons();
 }
-async function openEditor(photo){
-  cameraStopped();currentPhoto=photo;edit=defaultEdit(photo.preset||'natural');cropping=false;savedEditKey=null;lastExport=null;
+function openEditor(photo){
+  cameraStopped();clearImageURLs();
+  currentPhoto=photo;edit=defaultEdit(photo.preset||'natural');cropping=false;savedEditKey=null;lastExport=null;
   $('editorView').hidden=false;document.body.style.overflow='hidden';$('cropActions').hidden=true;$('cropPhoto').classList.remove('active');$('exportFormat').value='original';$('exportSize').value='0';
+  imageURL=originalURL=URL.createObjectURL(photo.blob);
+  void viewer.show(imageURL,photo.width,photo.height,true);
+  $('editorMeta').textContent=`${resolution(photo.width,photo.height)} · ${formatBytes(photo.blob.size)}`;
   syncEditControls();viewer.setCrop(edit.crop,false);updateSaveState();requestRender(true);
 }
 function clearImageURLs(){const urls=new Set([imageURL,originalURL]);for(const url of urls)if(url)URL.revokeObjectURL(url);imageURL=null;originalURL=null;}
 async function closeEditor(continueShooting=false){
   if(exporting){toast('保存処理が終わるまでお待ちください。');return;}
-  if(currentPhoto&&!currentPhoto.saved){
+  if(currentPhoto&&!currentPhoto.saved&&!pendingSaves.has(currentPhoto.id)){
     const discard=await ask('まだアプリ内に保存されていません','画像ファイルを書き出すか、アプリ内に保存すると写真を残せます。\n保存せずに閉じますか？','保存せずに閉じる');
     if(!discard)return;
   }
@@ -223,7 +341,7 @@ async function closeEditor(continueShooting=false){
 }
 on('closeEditor','click',()=>closeEditor());on('continueCapture','click',()=>closeEditor(true));
 function requestRender(reset=false){
-  renderRequest++;lastExport=null;lastDelivery=null;$('exportSizeInfo').textContent='準備中…';syncExportButtons();clearTimeout(renderTimer);$('processingOverlay').hidden=false;
+  renderRequest++;lastExport=null;lastDelivery=null;$('exportSizeInfo').textContent='準備中…';syncExportButtons();clearTimeout(renderTimer);$('processingOverlay').hidden=!!imageURL;
   if(reset)viewer.fitAll();renderTimer=setTimeout(()=>runRender(reset),90);
 }
 async function runRender(reset=false){
@@ -415,12 +533,13 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',()=>{if(camera.track||starting)cameraStopped('カメラを一時停止しました。');});
 window.addEventListener('pageshow',event=>{if(event.persisted)void startCameraIfAllowed();});
-window.addEventListener('beforeunload',event=>{if(capturing||exporting||(currentPhoto&&!currentPhoto.saved&&!$('editorView').hidden)){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(capturing||exporting||pendingSaves.size||(currentPhoto&&!currentPhoto.saved&&!$('editorView').hidden)){event.preventDefault();event.returnValue='';}});
 
 function updateFraming(){
   const fill=settings.framing==='fill'||(settings.framing==='auto'&&compactCapture.matches);
   document.body.dataset.framing=fill?'fill':'sensor';
   $('framingSelect').value=fill?'fill':'sensor';
+  syncZoomPreview();
 }
 on('framingSelect','change',()=>{
   settings.framing=$('framingSelect').value;

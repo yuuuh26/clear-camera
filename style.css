@@ -135,3 +135,54 @@ body[data-framing="fill"] .camera-viewport video {
   margin: 6px 0 12px;
   min-height: 1.5em;
 }
+
+.camera-feed {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.camera-feed video {
+  transform: scale(var(--camera-scale, 1));
+}
+.capture-zoom {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: 100%;
+  margin: 10px auto 0;
+  padding: 4px;
+  border-radius: 24px;
+  background: #0b131eed;
+}
+.capture-zoom button {
+  min-width: 42px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 20px;
+  background: transparent;
+  color: #e2e8ed;
+  font-size: 13px;
+}
+.capture-zoom button[aria-pressed="true"] {
+  background: var(--mint);
+  color: #10261f;
+  font-weight: 650;
+}
+@media (max-width:700px), (max-height:540px) and (pointer:coarse) {
+  #cameraView .capture-zoom {
+    position: absolute;
+    left: 50%;
+    z-index: 3;
+    bottom: calc(197px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+  }
+  #cameraView .preview-bottom {
+    bottom: calc(253px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height:420px) and (pointer:coarse) {
+  #cameraView .capture-zoom {
+    bottom: calc(114px + env(safe-area-inset-bottom));
+  }
+}

@@ -1,22 +1,23 @@
-import {canvasBlob} from './utils.js?v=1.0.3';
+import {canvasBlob} from './utils.js?v=1.0.4';
 export async function cameraPermissionGranted(permissions=navigator.permissions){
   try{return (await permissions?.query({name:'camera'}))?.state==='granted';}
   catch{return false;}
 }
 const abortError=()=>new DOMException('撮影を中止しました。','AbortError');
-function centeredCrop(width,height,aspect){
-  if(!aspect)return {x:0,y:0,width,height};
-  const cropWidth=Math.max(1,Math.min(width,Math.round(height*aspect)));
-  const cropHeight=Math.max(1,Math.min(height,Math.round(width/aspect)));
+function centeredCrop(width,height,aspect,zoom){
+  const ratio=aspect||width/height;
+  const cropWidth=Math.max(1,Math.round(Math.min(width,height*ratio)/zoom));
+  const cropHeight=Math.max(1,Math.round(Math.min(height,width/ratio)/zoom));
   return {x:Math.floor((width-cropWidth)/2),y:Math.floor((height-cropHeight)/2),width:cropWidth,height:cropHeight};
 }
-async function encodeFrame(source,width,height,aspect,mime){
-  const crop=centeredCrop(width,height,aspect);
+async function encodeFrame(source,width,height,aspect,mime,zoom,onFrame){
+  const crop=centeredCrop(width,height,aspect,zoom);
   const canvas=document.createElement('canvas');
   canvas.width=crop.width;
   canvas.height=crop.height;
   try{
     canvas.getContext('2d').drawImage(source,crop.x,crop.y,crop.width,crop.height,0,0,crop.width,crop.height);
+    onFrame?.({width:crop.width,height:crop.height},canvas);
     return await canvasBlob(canvas,mime,.98);
   }finally{
     canvas.width=canvas.height=0;
@@ -71,9 +72,20 @@ export class CameraController{
       return this.actual;
     }catch(error){if(generation===this.generation)this.stop();throw error;}
   }
+  get wideDevice(){
+    return this.devices.find(device=>device.deviceId&&/ultra[\s_-]*wide|超広角|0[.,][56]\s*[×x]/i.test(device.label||''));
+  }
+  get wideZoom(){
+    const min=this.capabilities.zoom?.min;
+    return Number.isFinite(min)&&min>0&&min<1?min:null;
+  }
   async setControl(key,value){
     if(!this.track)throw new Error('カメラを起動してください。');
-    await this.track.applyConstraints({advanced:[{[key]:value}]});this.actual=this.track.getSettings?.()||{};return this.actual;
+    const track=this.track;
+    await track.applyConstraints({advanced:[{[key]:value}]});
+    if(track!==this.track)throw abortError();
+    this.actual=track.getSettings?.()||{};
+    return this.actual;
   }
   async setManualFocus(value){await this.track.applyConstraints({advanced:[{focusMode:'manual',focusDistance:value}]});this.actual=this.track.getSettings?.()||{};}
   get canPointFocus(){return !!(navigator.mediaDevices?.getSupportedConstraints?.().pointsOfInterest&&this.capabilities.focusMode?.includes('single-shot'));}
@@ -83,7 +95,7 @@ export class CameraController{
     if(this.capabilities.focusMode?.includes('continuous'))setTimeout(()=>{if(this.track===track&&track.readyState==='live')track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});},1000);
     return true;
   }
-  async capture(mode='quiet',mime='image/jpeg',aspect=null){
+  async capture(mode='quiet',mime='image/jpeg',aspect=null,zoom=1,onFrame){
     if(!this.ready)throw new Error('カメラの映像を待ってから撮影してください。');
     const generation=this.generation;
     if(mode==='photo'){
@@ -95,18 +107,15 @@ export class CameraController{
       const blob=await this.imageCapture.takePhoto(settings);
       if(!blob?.size)throw new Error('静止画を取得できませんでした。');
       if(generation!==this.generation)throw abortError();
-      if(!aspect)return blob;
+      onFrame?.();
+      if(!aspect&&zoom===1)return blob;
       const image=await createImageBitmap(blob);
-      try{return await encodeFrame(image,image.width,image.height,aspect,'image/jpeg');}
+      try{return await encodeFrame(image,image.width,image.height,aspect,'image/jpeg',zoom);}
       finally{image.close();}
     }
-    if(aspect)return encodeFrame(this.video,this.video.videoWidth,this.video.videoHeight,aspect,mime);
-    let frame;
-    if(this.imageCapture?.grabFrame){try{frame=await this.imageCapture.grabFrame();}catch{}}
-    if(generation!==this.generation){frame?.close();throw abortError();}
-    const width=frame?.width||this.video.videoWidth,height=frame?.height||this.video.videoHeight;
+    const {videoWidth:width,videoHeight:height}=this.video;
     if(!width||!height)throw new Error('カメラの映像を取得できませんでした。');
-    try{return await encodeFrame(frame||this.video,width,height,null,mime);}
-    finally{frame?.close();}
+    // Copy the frame currently on screen before any asynchronous camera or storage work.
+    return encodeFrame(this.video,width,height,aspect,mime,zoom,onFrame);
   }
 }
