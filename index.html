@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b131b">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="description" content="静かに撮る。文字まで、くっきり。写真の撮影・補正・保存を端末内で行うカメラPWA。">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>CLEAR CAMERA</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./style.css?v=1.0.3">
+</head>
+<body data-view="camera">
+<svg class="svg-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M8 5 9.5 3h5L16 5h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><circle cx="12" cy="12.5" r="4"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M7 12h14"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></symbol>
+  <symbol id="i-flash" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-8Z"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 4V2m6 6 2-2m-8 4v5l3 2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-crop" viewBox="0 0 24 24"><path d="M7 2v15h15M2 7h15v15"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L20 5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V2m-5 5 5-5 5 5M5 11H4v10h16V11h-1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="m3 9 4 0 5-4v14l-5-4H3Zm13 0 5 6m0-6-5 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<div class="app-shell">
+  <header class="app-header">
+    <button class="brand" type="button" data-nav="camera" aria-label="撮影画面へ">
+      <span class="brand-mark"><svg><use href="#i-focus"/></svg></span>
+      <span><strong>CLEAR <span>CAMERA</span></strong><small>静かに撮る。文字まで、くっきり。</small></span>
+    </button>
+    <span class="local-badge"><span class="status-dot"></span>端末内で完結</span>
+  </header>
+  <div class="update-banner" id="updateBanner" hidden><span>新しいバージョンを利用できます</span><button id="applyUpdate" class="text-button">更新する</button></div>
+  <main>
+    <section id="cameraView" class="view" aria-label="撮影">
+      <div class="section-heading"><div><p class="eyebrow">CAPTURE</p><h1>残したいものを、鮮明に。</h1></div><button id="importButton" class="subtle-button"><svg><use href="#i-image"/></svg><span>写真を開く</span></button></div>
+      <div class="capture-layout">
+        <div class="camera-column">
+          <div class="camera-viewport" id="cameraViewport">
+            <video id="cameraVideo" autoplay playsinline muted></video>
+            <div class="camera-grid" id="cameraGrid" hidden></div>
+            <div class="preview-top"><span class="preview-tag"><svg><use href="#i-mute"/></svg><span id="modeBadge">無音向け</span></span><span id="liveResolution" class="preview-tag muted-tag">カメラ停止中</span></div>
+            <div class="camera-gate" id="cameraGate">
+              <div class="focus-illustration"><svg><use href="#i-focus"/></svg><span>Aa</span></div>
+              <h2 id="gateTitle">その一枚を、静かに。</h2><p id="gateMessage">書類も、日々の記録も。<br>撮った写真は、この端末に保存。</p>
+              <button id="startCamera" class="primary-button"><svg><use href="#i-camera"/></svg>カメラを使う</button>
+              <small>Chromeで許可すると、次回は自動で起動します</small>
+            </div>
+            <div id="countdown" class="countdown" hidden><strong id="countdownNumber">2</strong><button id="cancelCountdown" class="subtle-button">キャンセル</button></div>
+            <div id="captureFlash" class="capture-flash"></div><div id="focusMarker" class="focus-marker" hidden></div>
+            <div class="preview-bottom" id="previewHint">紙と平行に・反射を避けて・ピントを待って</div>
+          </div>
+          <div class="capture-toolbar">
+            <button id="recentPhoto" class="recent-photo" aria-label="直近の写真を開く" disabled><svg><use href="#i-image"/></svg><img id="recentImage" alt="直近の写真" hidden></button>
+            <button id="shutter" class="shutter" aria-label="写真を撮る" disabled><span></span></button>
+            <button id="switchCamera" class="round-button" aria-label="カメラを切り替える" disabled><svg><use href="#i-camera"/></svg><small>切替</small></button>
+          </div>
+          <p id="captureStatus" class="capture-status" role="status">音の有無と画質は、お使いの端末で確認できます。</p>
+        </div>
+        <details id="captureSettings" class="capture-settings" open>
+          <summary><svg><use href="#i-settings"/></svg><span>撮影設定</span><span id="activeFinishLabel">文字くっきり</span><span class="settings-chevron" aria-hidden="true">⌄</span></summary>
+        <aside class="capture-options">
+          <div class="option-card"><p class="eyebrow">FINISH</p><h2>仕上がり</h2><div class="segment" id="finishSegment"><button data-finish="natural" aria-pressed="false">自然</button><button data-finish="text" class="active" aria-pressed="true">文字くっきり</button></div><p class="option-description" id="finishDescription">文字の輪郭と明暗を、読みやすく。</p></div>
+          <div class="option-card"><p class="eyebrow">CAPTURE MODE</p><h2>撮影方式</h2><label class="mode-option"><input type="radio" name="captureMode" value="quiet" checked><span><strong>無音向け</strong><small>映像のフレームから撮影</small></span><span class="tiny-pill">基本</span></label><label class="mode-option" id="hiresOption"><input type="radio" name="captureMode" value="photo" disabled><span><strong>高解像度</strong><small id="hiresDescription">カメラ起動後に対応を確認</small></span></label><p class="tiny-note">高解像度は、端末によって音が出る場合があります。</p></div>
+          <div class="option-card"><div class="option-row"><label for="framingSelect">撮影範囲</label><select id="framingSelect"><option value="fill">画面いっぱい</option><option value="sensor">カメラ映像全体</option></select></div><div class="option-row"><label for="timerSelect"><svg><use href="#i-timer"/></svg>タイマー</label><select id="timerSelect"><option value="0">なし</option><option value="1">1秒</option><option value="2">2秒</option></select></div><div class="option-row"><label for="gridToggle"><svg><use href="#i-grid"/></svg>グリッド</label><input id="gridToggle" type="checkbox" class="switch"></div><div class="option-row" id="torchRow" hidden><label for="torchToggle"><svg><use href="#i-flash"/></svg>ライト</label><input id="torchToggle" type="checkbox" class="switch"></div><div id="exposureRow" class="range-row" hidden><label for="exposureSlider">明るさ <output id="exposureValue">0</output></label><input id="exposureSlider" type="range"></div><div id="zoomRow" class="range-row" hidden><label for="cameraZoom">カメラズーム <output id="cameraZoomValue">1×</output></label><input id="cameraZoom" type="range"></div><div id="focusRow" class="range-row" hidden><label for="focusMode">ピント</label><select id="focusMode"><option value="continuous">自動</option><option value="manual">手動</option></select><input id="focusSlider" aria-label="ピントの距離" type="range" hidden></div></div>
+          <div class="privacy-note"><span class="status-dot"></span><p>写真のアップロードなし。<br>撮影も補正も、この端末で。</p></div>
+        </aside>
+        </details>
+      </div>
+    </section>
+    <section id="galleryView" class="view" aria-label="撮影一覧" hidden>
+      <div class="section-heading"><div><p class="eyebrow">YOUR MOMENTS</p><h1>撮影した写真 <span id="photoCount" class="count-badge">0</span></h1></div><button id="selectPhotos" class="subtle-button">選択</button></div>
+      <div class="gallery-info"><span>このブラウザの端末内保存</span><span id="photoStorage">0 MB</span></div>
+      <div id="selectionBar" class="selection-bar" hidden><span id="selectionCount">0枚選択</span><button id="deleteSelected" class="danger-button" disabled><svg><use href="#i-trash"/></svg>削除</button></div>
+      <div id="galleryEmpty" class="empty-state"><span class="empty-icon"><svg><use href="#i-image"/></svg></span><h2>最初の一枚を撮ってみよう</h2><p>撮影した写真を、ここからいつでも。</p><button class="primary-button" data-nav="camera">撮影する</button><button class="text-button" id="galleryImport">端末の写真を開く</button></div>
+      <div id="galleryGrid" class="gallery-grid"></div><button id="loadMore" class="subtle-button centered" hidden>もっと見る</button>
+    </section>
+    <section id="settingsView" class="view settings-view" aria-label="設定・情報" hidden>
+      <div class="section-heading"><div><p class="eyebrow">SETTINGS</p><h1>自分に合う、撮り方に。</h1></div></div>
+      <div class="settings-grid">
+        <div class="settings-card"><h2>保存と画質</h2><div class="option-row"><label for="autoSaveToggle">撮影後、アプリ内に自動保存</label><input id="autoSaveToggle" type="checkbox" class="switch" checked></div><label class="stack-label" for="captureFormat">無音向け撮影の保存形式<select id="captureFormat"><option value="image/jpeg">JPEG・高品質</option><option value="image/png">PNG・取得画素をそのまま</option></select></label><p class="tiny-note">保存時に縮小しません。「画面いっぱい」では画面の比率で中央を切り出して保存します。高解像度の元データを残すには「カメラ映像全体」を選んでください。</p><div class="storage-box"><span>アプリ内の写真</span><strong id="settingsStorage">0 MB</strong><small id="siteStorage">サイト全体の使用量を確認中</small></div><div class="option-row"><span>永続ストレージ</span><strong id="persistenceState">確認中</strong></div><button id="enablePersistence" class="subtle-button full-width">保存データの保護を申請</button><p class="tiny-note">アプリ内保存は、ブラウザのサイトデータ削除や機種変更では引き継がれません。残したい写真は画像ファイルでも保存してください。</p></div>
+        <div class="settings-card"><h2>カメラと撮影音</h2><dl class="details-list" id="cameraDetails"><div><dt>状態</dt><dd>カメラ未起動</dd></div></dl><p class="tiny-note">アプリから音は再生しません。実際に音が出るかは、端末・ブラウザごとに確認してください。</p><label class="stack-label" for="soundQuiet">無音向けの動作<select id="soundQuiet"><option value="unknown">未確認</option><option value="silent">音なし・自分で確認済み</option><option value="audible">音が出た</option></select></label><label class="stack-label" for="soundPhoto">高解像度の動作<select id="soundPhoto"><option value="unknown">未確認</option><option value="silent">音なし・自分で確認済み</option><option value="audible">音が出た</option></select></label><p class="tiny-note">OS・ブラウザの更新やカメラ変更後は、再確認してください。</p></div>
+        <div class="settings-card"><h2>ホーム画面に追加</h2><p class="option-description">アイコンから、すぐに撮影。</p><button id="installApp" class="primary-button full-width" hidden>ホーム画面に追加</button><p id="installInstructions" class="tiny-note">Chromeのメニュー「ホーム画面に追加」から追加できます。次回もカメラを自動で起動するには、初回にChromeの「サイトへのアクセス時は許可」を選びます。</p><h2 class="card-subheading">このアプリについて</h2><p class="tiny-note">写真は端末内で処理・保存します。アプリ本体の初回取得と更新確認には通信が発生します。</p><label class="stack-label">アプリのURL<span id="appUrl" class="url-text"></span></label><button id="copyUrl" class="subtle-button full-width"><svg><use href="#i-copy"/></svg>URLをコピー</button><div class="about-footer"><span>CLEAR CAMERA <span id="appVersion">v1.0.3</span></span><span>Made by YUU</span></div></div>
+      </div>
+    </section>
+  </main>
+  <nav class="bottom-nav" aria-label="メインメニュー"><button data-nav="camera" class="active" aria-current="page"><svg><use href="#i-camera"/></svg>撮影</button><button data-nav="gallery"><svg><use href="#i-grid"/></svg>写真</button><button data-nav="settings"><svg><use href="#i-settings"/></svg>設定</button></nav>
+</div>
+<section id="editorView" class="editor-view" aria-label="写真の確認と編集" hidden>
+  <header class="editor-header"><button id="closeEditor" class="round-button" aria-label="写真を閉じる"><svg><use href="#i-arrow"/></svg></button><div><strong>写真を確認</strong><small id="editorMeta">元の解像度を保持</small></div><span id="saveState" class="save-state">未保存</span></header>
+  <div class="editor-content"><div class="photo-panel"><div id="photoViewport" class="photo-viewport"><div id="imageTransform" class="image-transform"><img id="editorImage" alt="撮影した写真" draggable="false"><div id="cropBox" class="crop-box" hidden><span data-handle="nw"></span><span data-handle="ne"></span><span data-handle="sw"></span><span data-handle="se"></span></div></div><div id="processingOverlay" class="processing-overlay" hidden><span class="spinner"></span>画像を準備中</div></div><div class="zoom-toolbar"><button id="zoomOut" class="icon-button" aria-label="縮小"><svg><use href="#i-minus"/></svg></button><span id="zoomPercent">100%</span><button id="zoomIn" class="icon-button" aria-label="拡大"><svg><use href="#i-plus"/></svg></button><button id="fitPhoto" class="text-button">全体</button><button id="actualSize" class="text-button">等倍</button><button id="compareOriginal" class="compare-button">原本を見る</button></div><p class="photo-tip">ピンチ・ドラッグで原寸の写真を拡大できます。</p></div>
+  <aside class="editor-controls"><div class="edit-title"><p class="eyebrow">FINISH YOUR PHOTO</p><h2>読みやすく、整える。</h2></div><div class="segment" id="editorFinish"><button data-preset="natural" class="active">自然</button><button data-preset="text">文字くっきり</button></div><div class="range-row"><label for="editBrightness">明るさ<output id="brightnessOutput">0</output></label><input id="editBrightness" type="range" min="-30" max="30" value="0"></div><div class="range-row"><label for="editContrast">コントラスト<output id="contrastOutput">0</output></label><input id="editContrast" type="range" min="-30" max="60" value="0"></div><div class="range-row"><label for="editSharpness">くっきり<output id="sharpnessOutput">0</output></label><input id="editSharpness" type="range" min="0" max="60" value="0"></div><div class="edit-tools"><button id="rotatePhoto" class="subtle-button"><svg><use href="#i-rotate"/></svg>回転</button><button id="cropPhoto" class="subtle-button"><svg><use href="#i-crop"/></svg>切り抜き</button><button id="resetEdits" class="text-button">元に戻す</button></div><div id="cropActions" class="crop-actions" hidden><span>四隅を動かして範囲を指定</span><button id="resetCrop" class="text-button">全体</button><button id="applyCrop" class="primary-button">決定</button></div><p class="tiny-note">原本はそのまま残ります。補正は別の写真として保存します。</p><div class="export-controls"><label class="stack-label" for="exportFormat">書き出す形式<select id="exportFormat"><option value="original">元の形式を保持</option><option value="image/jpeg">JPEG・高品質</option><option value="image/png">PNG</option></select></label><label class="stack-label" for="exportSize">保存・共有するサイズ<select id="exportSize"><option value="0">元のサイズ</option><option value="1600">長辺 1600 px</option><option value="1024">長辺 1024 px</option></select></label><output id="exportSizeInfo" class="tiny-note" aria-live="polite"></output><button id="downloadPhoto" class="primary-button full-width"><svg><use href="#i-download"/></svg>画像を端末に保存</button><div class="export-secondary"><button id="saveInApp" class="subtle-button">アプリ内に保存</button><button id="sharePhoto" class="subtle-button" hidden><svg><use href="#i-share"/></svg>共有</button></div><button id="continueCapture" class="text-button full-width">続けて撮影する</button></div></aside></div>
+</section>
+<dialog id="confirmDialog"><form method="dialog"><h2 id="dialogTitle"></h2><p id="dialogMessage"></p><div class="dialog-actions"><button value="cancel" class="subtle-button">戻る</button><button value="confirm" id="dialogConfirm" class="primary-button">続ける</button></div></form></dialog>
+<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="./js/app.js?v=1.0.3"></script>
+</body>
+</html>
