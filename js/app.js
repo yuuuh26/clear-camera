@@ -1,9 +1,10 @@
-import {VERSION,canvasBlob,clamp,resolution,formatBytes,localDate,fileName,errorMessage,defaultEdit,hasEdits} from './utils.js?v=1.0.4';
-import {readSettings,writeSettings} from './settings.js?v=1.0.4';
-import {CameraController,cameraPermissionGranted} from './camera.js?v=1.0.4';
+import {VERSION,canvasBlob,clamp,resolution,formatBytes,localDate,fileName,errorMessage,defaultEdit,hasEdits} from './utils.js?v=1.1.0';
+import {readSettings,writeSettings} from './settings.js?v=1.1.0';
+import {CameraController,cameraPermissionGranted} from './camera.js?v=1.1.0';
 import {putPhoto,getPhoto,listPhotos,photoStats,deletePhotos,openDatabase} from './db.js';
-import {imageDimensions,thumbnailImage,exportImage,resizeExport} from './images.js?v=1.0.4';
+import {imageDimensions,thumbnailImage,exportImage,resizeExport} from './images.js?v=1.1.0';
 import {PhotoViewer} from './viewer.js';
+import {compressionPresets,compressionChange,generateCompressionOptions} from './compression.js?v=1.1.0';
 
 const $=id=>document.getElementById(id);
 const camera=new CameraController($('cameraVideo'));
@@ -302,6 +303,7 @@ function syncExportButtons(){
   const ready=!!currentPhoto&&!!lastExport&&lastExport.key===editKey()&&!cropping&&!exporting;
   for(const element of document.querySelectorAll('#editorView input,#editorView select,#editorView [data-preset],#rotatePhoto,#cropPhoto,#resetEdits,#applyCrop,#resetCrop'))element.disabled=exporting;
   const deliveryReady=ready&&lastDelivery?.source===lastExport&&lastDelivery.maxEdge===Number($('exportSize').value);
+  $('openCompression').disabled=!ready;
   $('downloadPhoto').disabled=!deliveryReady;
   $('sharePhoto').disabled=!deliveryReady;
   $('saveInApp').disabled=!ready||(!hasEdits(edit)&&currentPhoto.saved)||(savedEditKey===editKey());
@@ -445,6 +447,132 @@ on('sharePhoto','click',async()=>{
   exporting=true;syncExportButtons();try{await navigator.share({files:[file],title:'CLEAR CAMERA'});}catch(error){if(error.name!=='AbortError')throw error;}finally{exporting=false;syncExportButtons();}
 });
 
+
+// Comparison uses the exact current edits at full size, not a preview thumbnail.
+// It is independent of the regular export controls and never changes the original.
+const compressionViewer=new PhotoViewer($('compressionViewport'),$('compressionTransform'),$('compressionImage'),$('compressionCrop'));
+compressionViewer.onZoom=percent=>{$('compressionZoomPercent').textContent=`${Math.round(percent)}%`;};
+let compressionSession=null,compressionSaving=false;
+
+function compressionReduction(source,option){
+  const pct=compressionChange(source.blob.size,option.blob.size);
+  if(option.id==='source')return '比較の基準';
+  if(pct<=0)return pct<0?`容量 ${Math.abs(pct).toFixed(1)}% 増`:'容量の削減なし';
+  return `${pct.toFixed(1)}% 削減`;
+}
+function compressionControls(){
+  const session=compressionSession,option=session?.selected;
+  const usable=!!option&&option.id!=='source'&&option.blob.size<session.source.blob.size;
+  $('compressionDownload').disabled=!usable||compressionSaving;
+  $('compressionSave').disabled=!usable||compressionSaving||session.saved.has(option.id);
+  $('compressionSave').textContent=session?.saved.has(option?.id)?'アプリ内に保存済み':'アプリ内に別保存';
+  $('compressionShare').disabled=!usable||compressionSaving;
+  $('compressionShare').hidden=!(navigator.share&&navigator.canShare);
+  $('closeCompression').disabled=compressionSaving;
+  for(const button of $('compressionOptions').children)button.disabled=compressionSaving;
+}
+function chooseCompression(session,option,reset=false){
+  if(session!==compressionSession||compressionSaving)return;
+  session.selected=option;
+  for(const button of $('compressionOptions').children)button.setAttribute('aria-pressed',String(button.dataset.option===option.id));
+  void compressionViewer.show(option.url,option.width,option.height,reset);
+  $('compressionSelection').textContent=option.id==='source'
+    ?'圧縮候補を選び、文字の輪郭を確認してください。'
+    :`${option.name} · ${formatBytes(option.blob.size)} · ${compressionReduction(session.source,option)}`;
+  if(option.id!=='source'&&option.blob.size>=session.source.blob.size)$('compressionSelection').textContent+='（小さくなっていないため保存対象外）';
+  compressionControls();
+}
+function addCompressionOption(session,option){
+  if(session!==compressionSession)return;
+  option={...option,url:URL.createObjectURL(option.blob)};
+  session.options.push(option);
+  const button=document.createElement('button');
+  button.className='compression-option';
+  button.dataset.option=option.id;
+  button.setAttribute('aria-pressed','false');
+  const label=document.createElement('strong');label.textContent=option.name;
+  const size=document.createElement('span');size.className='compression-size';size.textContent=formatBytes(option.blob.size);
+  const detail=document.createElement('small');detail.textContent=`${option.width} × ${option.height} px`;
+  const reduction=document.createElement('small');reduction.textContent=option.id==='source'?'比較の基準':`JPEG ${Math.round(option.quality*100)} · ${compressionReduction(session.source,option)}`;
+  button.append(label,size,detail,reduction);
+  button.addEventListener('click',()=>chooseCompression(session,option));
+  $('compressionOptions').append(button);
+  return option;
+}
+on('openCompression','click',async()=>{
+  if(!lastExport||lastExport.key!==editKey()||cropping||exporting||$('compressionDialog').open)return;
+  const source=lastExport,session={source,photo:currentPhoto,edit:structuredClone(edit),options:[],selected:null,saved:new Set()};
+  compressionSession=session;
+  $('compressionOptions').replaceChildren();
+  $('compressionStatus').textContent='圧縮候補を準備中… 0 / '+compressionPresets.length;
+  $('compressionDialog').showModal();
+  const original=addCompressionOption(session,{...source,id:'source',name:'圧縮前'});
+  chooseCompression(session,original,true);
+  try{
+    await generateCompressionOptions(source,option=>{
+      addCompressionOption(session,option);
+      const count=session.options.length-1;
+      $('compressionStatus').textContent=`圧縮候補を準備中… ${count} / ${compressionPresets.length}`;
+      compressionControls();
+    },()=>session!==compressionSession);
+    if(session===compressionSession)$('compressionStatus').textContent='候補をタップすると、拡大位置を保ったまま切り替わります。';
+  }catch(error){
+    if(session===compressionSession)$('compressionStatus').textContent='一部の候補を生成できませんでした。'+errorMessage(error);
+  }
+});
+on('closeCompression','click',()=>{if(!compressionSaving)$('compressionDialog').close();});
+on('compressionDialog','cancel',event=>{if(compressionSaving)event.preventDefault();});
+on('compressionDialog','close',()=>{
+  const session=compressionSession;
+  compressionSession=null;
+  $('compressionImage').removeAttribute('src');
+  if(session)for(const option of session.options)URL.revokeObjectURL(option.url);
+  $('compressionOptions').replaceChildren();
+});
+on('compressionZoomIn','click',()=>compressionViewer.scale(1.4));
+on('compressionZoomOut','click',()=>compressionViewer.scale(1/1.4));
+on('compressionFit','click',()=>compressionViewer.fitAll());
+on('compressionActualSize','click',()=>compressionViewer.actualSize());
+function compressionFileName(session,option){
+  return fileName(session.photo,option.blob.type,`compressed-${option.id}-${Math.max(option.width,option.height)}px`);
+}
+function selectedCompression(){
+  const s=compressionSession,o=s?.selected;
+  return o&&o.id!=='source'&&!compressionSaving&&o.blob.size<s.source.blob.size?{session:s,option:o}:null;
+}
+on('compressionDownload','click',()=>{
+  const pair=selectedCompression();if(!pair)return;
+  const {session,option}=pair;
+  const url=URL.createObjectURL(option.blob),a=document.createElement('a');
+  a.href=url;a.download=compressionFileName(session,option);a.hidden=true;
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  $('compressionStatus').textContent='ダウンロードを開始しました。端末の保存先を確認してください。';
+});
+on('compressionSave','click',async()=>{
+  const pair=selectedCompression();if(!pair)return;
+  const {session,option}=pair;if(session.saved.has(option.id))return;
+  compressionSaving=true;compressionControls();
+  try{
+    const result=createPhoto(option.blob,option,'compressed','natural');
+    result.parentId=session.photo.id;result.edit=session.edit;
+    result.compression={quality:option.quality,maxEdge:option.maxEdge,sourceBytes:session.source.blob.size};
+    await saveRecord(result);
+    session.saved.add(option.id);
+    $('compressionStatus').textContent='圧縮した画像をアプリ内に別保存しました。';
+  }catch(error){$('compressionStatus').textContent='保存できませんでした。'+errorMessage(error);}
+  finally{compressionSaving=false;compressionControls();}
+});
+on('compressionShare','click',async()=>{
+  const pair=selectedCompression();if(!pair)return;
+  const {session,option}=pair;
+  const file=new File([option.blob],compressionFileName(session,option),{type:option.blob.type});
+  if(!navigator.canShare?.({files:[file]})){$('compressionStatus').textContent='この端末では共有できません。端末への保存をご利用ください。';return;}
+  compressionSaving=true;compressionControls();
+  try{await navigator.share({files:[file],title:'CLEAR CAMERA'});}
+  catch(error){if(error.name!=='AbortError')$('compressionStatus').textContent=errorMessage(error);}
+  finally{compressionSaving=false;compressionControls();}
+});
+
 function chooseFile(){if(capturing||exporting)return;$('photoInput').click();}
 on('importButton','click',chooseFile);on('galleryImport','click',chooseFile);
 on('photoInput','change',async()=>{
@@ -472,7 +600,7 @@ async function loadGalleryPage(){
     for(const entry of items){
       const card=document.createElement('button');card.className='photo-card';card.dataset.id=entry.id;card.setAttribute('aria-label',`${localDate(entry.createdAt)}の写真を開く`);
       const img=document.createElement('img');img.alt='保存した写真';img.loading='lazy';if(entry.thumbnail){const url=URL.createObjectURL(entry.thumbnail);galleryURLs.push(url);img.src=url;}
-      const caption=document.createElement('span');caption.className='photo-caption';const title=document.createElement('strong');title.textContent=localDate(entry.createdAt);const detail=document.createElement('small');detail.textContent=`${entry.width} × ${entry.height} · ${entry.mode==='edited'?'補正':entry.mode==='photo'?'高解像度':entry.mode==='import'?'読み込み':'無音向け'}`;caption.append(title,detail);
+      const caption=document.createElement('span');caption.className='photo-caption';const title=document.createElement('strong');title.textContent=localDate(entry.createdAt);const detail=document.createElement('small');detail.textContent=`${entry.width} × ${entry.height} · ${entry.mode==='compressed'?'圧縮':entry.mode==='edited'?'補正':entry.mode==='photo'?'高解像度':entry.mode==='import'?'読み込み':'無音向け'}`;caption.append(title,detail);
       const check=document.createElement('span');check.className='select-circle';check.hidden=!selectedMode;check.setAttribute('aria-hidden','true');card.append(img,caption,check);$('galleryGrid').append(card);
     }
   }catch(error){toast(`撮影一覧を開けませんでした。${errorMessage(error)}`,true);}
