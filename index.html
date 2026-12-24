@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png?v=1.1.0">
   <link rel="apple-touch-icon" href="./assets/icon-192.png?v=1.1.0">
-  <link rel="stylesheet" href="./style.css?v=1.1.0">
+  <link rel="stylesheet" href="./style.css?v=1.1.1">
 </head>
 <body data-view="camera">
 <svg class="svg-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -99,7 +99,7 @@
       <div class="settings-grid">
         <div class="settings-card"><h2>保存と画質</h2><div class="option-row"><label for="autoSaveToggle">撮影後、アプリ内に自動保存</label><input id="autoSaveToggle" type="checkbox" class="switch" checked></div><label class="stack-label" for="captureFormat">無音向け撮影の保存形式<select id="captureFormat"><option value="image/jpeg">JPEG・高品質</option><option value="image/png">PNG・取得画素をそのまま</option></select></label><p class="tiny-note">保存時に縮小しません。「画面いっぱい」では画面の比率で中央を切り出して保存します。高解像度の元データを残すには「カメラ映像全体」を選んでください。</p><div class="storage-box"><span>アプリ内の写真</span><strong id="settingsStorage">0 MB</strong><small id="siteStorage">サイト全体の使用量を確認中</small></div><div class="option-row"><span>永続ストレージ</span><strong id="persistenceState">確認中</strong></div><button id="enablePersistence" class="subtle-button full-width">保存データの保護を申請</button><p class="tiny-note">アプリ内保存は、ブラウザのサイトデータ削除や機種変更では引き継がれません。残したい写真は画像ファイルでも保存してください。</p></div>
         <div class="settings-card"><h2>カメラと撮影音</h2><dl class="details-list" id="cameraDetails"><div><dt>状態</dt><dd>カメラ未起動</dd></div></dl><p class="tiny-note">アプリから音は再生しません。実際に音が出るかは、端末・ブラウザごとに確認してください。</p><label class="stack-label" for="soundQuiet">無音向けの動作<select id="soundQuiet"><option value="unknown">未確認</option><option value="silent">音なし・自分で確認済み</option><option value="audible">音が出た</option></select></label><label class="stack-label" for="soundPhoto">高解像度の動作<select id="soundPhoto"><option value="unknown">未確認</option><option value="silent">音なし・自分で確認済み</option><option value="audible">音が出た</option></select></label><p class="tiny-note">OS・ブラウザの更新やカメラ変更後は、再確認してください。</p></div>
-        <div class="settings-card"><h2>ホーム画面に追加</h2><p class="option-description">アイコンから、すぐに撮影。</p><button id="installApp" class="primary-button full-width" hidden>ホーム画面に追加</button><p id="installInstructions" class="tiny-note">Chromeのメニュー「ホーム画面に追加」から追加できます。次回もカメラを自動で起動するには、初回にChromeの「サイトへのアクセス時は許可」を選びます。</p><h2 class="card-subheading">このアプリについて</h2><p class="tiny-note">写真は端末内で処理・保存します。アプリ本体の初回取得と更新確認には通信が発生します。</p><label class="stack-label">アプリのURL<span id="appUrl" class="url-text"></span></label><button id="copyUrl" class="subtle-button full-width"><svg><use href="#i-copy"/></svg>URLをコピー</button><div class="about-footer"><span>CLEAR CAMERA <span id="appVersion">v1.1.0</span></span><span>Made by YUU</span></div></div>
+        <div class="settings-card"><h2>ホーム画面に追加</h2><p class="option-description">アイコンから、すぐに撮影。</p><button id="installApp" class="primary-button full-width" hidden>ホーム画面に追加</button><p id="installInstructions" class="tiny-note">Chromeのメニュー「ホーム画面に追加」から追加できます。次回もカメラを自動で起動するには、初回にChromeの「サイトへのアクセス時は許可」を選びます。</p><h2 class="card-subheading">このアプリについて</h2><p class="tiny-note">写真は端末内で処理・保存します。アプリ本体の初回取得と更新確認には通信が発生します。</p><label class="stack-label">アプリのURL<span id="appUrl" class="url-text"></span></label><button id="copyUrl" class="subtle-button full-width"><svg><use href="#i-copy"/></svg>URLをコピー</button><div class="about-footer"><span>CLEAR CAMERA <span id="appVersion">v1.1.1</span></span><span>Made by YUU</span></div></div>
       </div>
     </section>
   </main>
@@ -115,12 +115,13 @@
   <div id="compressionViewport" class="photo-viewport compression-viewport"><div id="compressionTransform" class="image-transform"><img id="compressionImage" alt="選択中の画質の写真" draggable="false"><div id="compressionCrop" hidden></div></div></div>
   <div class="zoom-toolbar compression-zoom"><button id="compressionZoomOut" class="icon-button" aria-label="比較画像を縮小"><svg><use href="#i-minus"/></svg></button><span id="compressionZoomPercent" aria-live="off">100%</span><button id="compressionZoomIn" class="icon-button" aria-label="比較画像を拡大"><svg><use href="#i-plus"/></svg></button><button id="compressionFit" class="text-button">全体</button><button id="compressionActualSize" class="text-button">等倍</button></div>
   <p class="compression-status" id="compressionStatus" role="status" aria-live="polite"></p>
-  <div id="compressionOptions" class="compression-options" role="group" aria-label="圧縮候補"></div>
+  <p id="compressionGuide" class="compression-guide"></p>
+  <div id="compressionOptions" class="compression-options" role="group" aria-label="圧縮候補" aria-describedby="compressionGuide"></div>
   <div class="compression-footer"><p id="compressionSelection" aria-live="polite"></p><div class="compression-actions"><button id="compressionDownload" class="primary-button" disabled><svg><use href="#i-download"/></svg>端末に保存</button><button id="compressionSave" class="subtle-button" disabled>別の写真として保存</button><button id="compressionShare" class="subtle-button" hidden disabled><svg><use href="#i-share"/></svg>共有</button></div><p class="compression-note">原本は変更しません。JPEGとして保存します。</p></div>
 </dialog>
 <dialog id="confirmDialog"><form method="dialog"><h2 id="dialogTitle"></h2><p id="dialogMessage"></p><div class="dialog-actions"><button value="cancel" class="subtle-button">戻る</button><button value="confirm" id="dialogConfirm" class="primary-button">続ける</button></div></form></dialog>
 <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp" hidden>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-<script type="module" src="./js/app.js?v=1.1.0"></script>
+<script type="module" src="./js/app.js?v=1.1.1"></script>
 </body>
 </html>

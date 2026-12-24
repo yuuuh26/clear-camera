@@ -1,5 +1,5 @@
-import {canvasBlob,defaultEdit} from './utils.js?v=1.1.0';
-import {renderCanvas} from './images.js?v=1.1.0';
+import {canvasBlob,defaultEdit} from './utils.js?v=1.1.1';
+import {renderCanvas} from './images.js?v=1.1.1';
 
 export const compressionPresets=[
   {id:'detail',name:'画質重視',quality:.92,maxEdge:0},
@@ -8,6 +8,21 @@ export const compressionPresets=[
   {id:'compact',name:'容量重視',quality:.75,maxEdge:1600},
   {id:'small',name:'最小優先',quality:.65,maxEdge:1024},
 ];
+
+export function compressionMethod(option){
+  if(option.id==='source')return '';
+  if(option.id==='balance')return '解像度維持・文字向け';
+  if(option.maxEdge)return `長辺${option.maxEdge}pxまで縮小`;
+  return '解像度維持';
+}
+
+export function compressionGuide(source){
+  const compact=compressionPresets.find(p=>p.id==='compact');
+  const longest=Math.max(source.width,source.height);
+  const same=longest<=compact.maxEdge;
+  return 'バランスは細かい文字向け、容量重視は写真・大きな文字など容量優先向け。両方ともJPEG品質75。'+
+    (same?`今回は元の長辺が${longest}px（${compact.maxEdge}px以下）なので、同じ仕上がりです。`:`元の長辺が${compact.maxEdge}px以下なら同じ仕上がりです。`);
+}
 
 export function compressionChange(originalBytes,bytes){
   return originalBytes?100*(1-bytes/originalBytes):0;

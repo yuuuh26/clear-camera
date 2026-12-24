@@ -1,4 +1,4 @@
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const formatBytes = (bytes = 0) => bytes < 1e6 ? `${(bytes / 1000).toFixed(bytes ? 1 : 0)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
 export const resolution = (width, height) => `${width} × ${height} px · ${(width * height / 1e6).toFixed(1)} MP`;

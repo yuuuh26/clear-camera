@@ -1,10 +1,10 @@
-import {VERSION,canvasBlob,clamp,resolution,formatBytes,localDate,fileName,errorMessage,defaultEdit,hasEdits} from './utils.js?v=1.1.0';
-import {readSettings,writeSettings} from './settings.js?v=1.1.0';
-import {CameraController,cameraPermissionGranted} from './camera.js?v=1.1.0';
+import {VERSION,canvasBlob,clamp,resolution,formatBytes,localDate,fileName,errorMessage,defaultEdit,hasEdits} from './utils.js?v=1.1.1';
+import {readSettings,writeSettings} from './settings.js?v=1.1.1';
+import {CameraController,cameraPermissionGranted} from './camera.js?v=1.1.1';
 import {putPhoto,getPhoto,listPhotos,photoStats,deletePhotos,openDatabase} from './db.js';
-import {imageDimensions,thumbnailImage,exportImage,resizeExport} from './images.js?v=1.1.0';
+import {imageDimensions,thumbnailImage,exportImage,resizeExport} from './images.js?v=1.1.1';
 import {PhotoViewer} from './viewer.js';
-import {compressionPresets,compressionChange,generateCompressionOptions} from './compression.js?v=1.1.0';
+import {compressionPresets,compressionMethod,compressionGuide,compressionChange,generateCompressionOptions} from './compression.js?v=1.1.1';
 
 const $=id=>document.getElementById(id);
 const camera=new CameraController($('cameraVideo'));
@@ -494,7 +494,10 @@ function addCompressionOption(session,option){
   const size=document.createElement('span');size.className='compression-size';size.textContent=formatBytes(option.blob.size);
   const detail=document.createElement('small');detail.textContent=`${option.width} × ${option.height} px`;
   const reduction=document.createElement('small');reduction.textContent=option.id==='source'?'比較の基準':`JPEG ${Math.round(option.quality*100)} · ${compressionReduction(session.source,option)}`;
-  button.append(label,size,detail,reduction);
+  button.append(label);
+  const method=compressionMethod(option);
+  if(method){const hint=document.createElement('small');hint.className='compression-method';hint.textContent=method;button.append(hint);}
+  button.append(size,detail,reduction);
   button.addEventListener('click',()=>chooseCompression(session,option));
   $('compressionOptions').append(button);
   return option;
@@ -504,6 +507,7 @@ on('openCompression','click',async()=>{
   const source=lastExport,session={source,photo:currentPhoto,edit:structuredClone(edit),options:[],selected:null,saved:new Set()};
   compressionSession=session;
   $('compressionOptions').replaceChildren();
+  $('compressionGuide').textContent=compressionGuide(source);
   $('compressionStatus').textContent='圧縮候補を準備中… 0 / '+compressionPresets.length;
   $('compressionDialog').showModal();
   const original=addCompressionOption(session,{...source,id:'source',name:'圧縮前'});
